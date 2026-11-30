@@ -63,7 +63,7 @@ def main(config_path: str) -> None:
     from meetingnotes.logging.setup import configure_logging
     from meetingnotes.notes.ocr import VisionOcr
     from meetingnotes.storage.db import open_db
-    from meetingnotes.storage.keychain import read_hf_token
+    from meetingnotes.storage.keychain import lmstudio_token_store, read_hf_token
     from meetingnotes.storage.vault import Vault
 
     _exit_with_parent()
@@ -81,7 +81,9 @@ def main(config_path: str) -> None:
         logging.getLogger("meetingnotes").info(
             "removed %d empty-recording meetings at startup", len(purged))
 
-    lm_client = LMStudioClient(config.lmstudio_base_url)
+    lm_tokens = lmstudio_token_store()
+    lm_client = LMStudioClient(config.lmstudio_base_url, token=lm_tokens.read_token(),
+                               model=config.lmstudio_model)
     gallery = Gallery(conn, vault)
 
     def make_engine():
@@ -189,7 +191,7 @@ def main(config_path: str) -> None:
         conn=conn, vault=vault, config=config, worker=worker,
         lm_client=lm_client, gallery=gallery,
         vector_store=store, text_embedder=text_embedder,
-        ocr_engine=VisionOcr(),
+        ocr_engine=VisionOcr(), lm_token_store=lm_tokens,
     ))
     try:
         uvicorn.run(app, host="127.0.0.1", port=config.backend_port, log_config=None)

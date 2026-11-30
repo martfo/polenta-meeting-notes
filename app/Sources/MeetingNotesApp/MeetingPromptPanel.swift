@@ -7,6 +7,10 @@
 // without taking focus: the call keeps the keyboard and the pop-up is one
 // click. It stays until answered, until the meeting is no longer due, or
 // until the call ends. Recording still only ever starts on that click.
+//
+// The same panel asks "has the meeting ended?" when a recording has heard
+// only silence for a few minutes (see StopReminder). The two never meet: the
+// offer shows only while not recording, the reminder only while recording.
 
 import AppKit
 import Combine
@@ -58,10 +62,32 @@ final class MeetingPromptController {
                 onDismiss: { [weak self] in self?.hide() })
     }
 
+    static let stopReminderKey = "stop-reminder"
+
+    /// Ask whether to stop a recording that has heard only silence.
+    func showStopReminder(title: String, onStop: @escaping () -> Void, onKeep: @escaping () -> Void) {
+        let minutes = Int(StopReminder.remindAfter / 60)
+        let content = MeetingPromptContent(
+            heading: "Has the meeting ended?",
+            title: title,
+            reason: "Still recording, but the recording has heard only silence for "
+                + "\(minutes) minutes.",
+            attendees: nil,
+            acceptLabel: "Stop recording",
+            dismissLabel: "Keep recording")
+        present(content, key: Self.stopReminderKey, onAccept: onStop, onDismiss: onKeep)
+    }
+
+    func hideStopReminder() {
+        if shownKey == Self.stopReminderKey { hide() }
+    }
+
     private func update(offer: CalendarWatcher.Offer?, capturing: Bool) {
         guard let offer, !capturing, MeetingPromptPreference.isEnabled() else {
-            // A sample stays until closed; everything else follows the offer.
-            if shownKey != "sample" { hide() }
+            // A sample stays until closed, and the stop reminder while the
+            // recording runs; everything else follows the offer.
+            let keep = shownKey == "sample" || (capturing && shownKey == Self.stopReminderKey)
+            if !keep { hide() }
             return
         }
         let content = MeetingPromptContent(
@@ -168,6 +194,8 @@ struct MeetingPromptContent: Equatable {
     let title: String
     let reason: String
     let attendees: String?
+    var acceptLabel = "Start recording"
+    var dismissLabel = "Not now"
 }
 
 struct MeetingPromptView: View {
@@ -199,9 +227,9 @@ struct MeetingPromptView: View {
                         .truncationMode(.tail)
                 }
                 HStack(spacing: 8) {
-                    Button("Start recording", action: onAccept)
+                    Button(content.acceptLabel, action: onAccept)
                         .buttonStyle(PillButtonStyle(background: .red, foreground: .white))
-                    Button("Not now", action: onDismiss)
+                    Button(content.dismissLabel, action: onDismiss)
                         .buttonStyle(PillButtonStyle(
                             background: Color.secondary.opacity(0.18), foreground: .primary))
                 }
@@ -216,6 +244,6 @@ struct MeetingPromptView: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.08)))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Record this meeting? \(content.title)")
+        .accessibilityLabel("\(content.heading) \(content.title)")
     }
 }

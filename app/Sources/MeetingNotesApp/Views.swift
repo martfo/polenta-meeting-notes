@@ -349,6 +349,8 @@ struct SettingsSheet: View {
 
                 OwnerNameSection()
 
+                LMStudioTokenSection()
+
                 StorageSection()
 
                 Section("Summaries") {
@@ -674,6 +676,7 @@ struct StorageSection: View {
 struct MeetingPromptSection: View {
     @EnvironmentObject var model: AppModel
     @AppStorage(MeetingPromptPreference.enabledKey) private var enabled = true
+    @AppStorage(StopReminderPreference.enabledKey) private var stopReminder = true
 
     var body: some View {
         Section("Meeting detection") {
@@ -686,6 +689,13 @@ struct MeetingPromptSection: View {
                  + "by hand or with the shortcut.")
                 .font(.caption).foregroundStyle(.secondary)
             Button("Show a sample") { model.meetingPrompt.showSample() }
+            Toggle("Ask whether to stop when a recording goes quiet", isOn: $stopReminder)
+            Text("When the microphone and the call audio have both heard only silence "
+                 + "for 5 minutes, the same pop-up asks whether the meeting has ended. "
+                 + "Click Stop recording, or Keep recording to be asked again only after "
+                 + "the next long quiet. A calendar meeting past its end stops on its own "
+                 + "if the pop-up has no answer for 10 more minutes.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -715,6 +725,79 @@ struct OwnerNameSection: View {
             guard !loaded else { return }
             loaded = true
             name = (try? await model.client.ownerName()) ?? "Me"
+        }
+    }
+}
+
+/// LM Studio can be set to require an API token (Developer, Server
+/// Settings, Require Authentication). The token goes to the backend, which
+/// keeps it in the Keychain and sends it with every request to LM Studio.
+struct LMStudioTokenSection: View {
+    @EnvironmentObject var model: AppModel
+    @State private var token = ""
+    @State private var stored = false
+    @State private var status: String?
+    @State private var saving = false
+
+    var body: some View {
+        Section("LM Studio") {
+            Text("If LM Studio requires authentication, paste its API token here. "
+                 + "LM Studio makes the token under Developer, Server Settings. "
+                 + "The token is kept in the macOS Keychain, never in the vault.")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                SecureField(stored ? "A token is set. Paste a new one to replace it."
+                                   : "API token", text: $token)
+                    .softField()
+                Button(saving ? "Saving…" : "Save") { save() }
+                    .disabled(saving || token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if stored {
+                    Button("Remove") { remove() }.disabled(saving)
+                }
+            }
+            if let status {
+                Text(status).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .task {
+            stored = (try? await model.client.lmStudioTokenStored()) ?? false
+        }
+    }
+
+    private func save() {
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                let state = try await model.client.setLMStudioToken(token)
+                token = ""
+                stored = true
+                status = Self.describe(state)
+            } catch {
+                status = "The token could not be saved: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func remove() {
+        saving = true
+        Task {
+            defer { saving = false }
+            if let state = try? await model.client.removeLMStudioToken() {
+                stored = false
+                status = state == "token_rejected"
+                    ? "Token removed. LM Studio still requires one, so summaries wait."
+                    : "Token removed. " + Self.describe(state)
+            }
+        }
+    }
+
+    static func describe(_ state: String) -> String {
+        switch state {
+        case "ready": return "LM Studio accepts the token."
+        case "token_rejected": return "LM Studio refused the token. Check it and try again."
+        case "no_model_loaded": return "LM Studio accepts the token. Load a model to get summaries."
+        default: return "LM Studio is not reachable at the moment. The token is saved."
         }
     }
 }
@@ -808,6 +891,9 @@ struct SupervisorBanner: View {
         case .running(let lmstudio) where lmstudio == "unreachable":
             return "LM Studio is not reachable on port 1234. Transcripts still "
                  + "process; summaries wait until it is back."
+        case .running(let lmstudio) where lmstudio == "token_rejected":
+            return "LM Studio needs an API token. Add it in Settings, under LM Studio. "
+                 + "Summaries wait until the token works."
         case .running(let lmstudio) where lmstudio == "no_model_loaded":
             return "LM Studio is running with no model loaded. Load one to get summaries."
         case .running:

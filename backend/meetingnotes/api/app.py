@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from meetingnotes.config import Config
@@ -26,6 +27,11 @@ from meetingnotes.jobs.importer import (
 from meetingnotes.jobs.transcript_import import import_transcript_file
 from meetingnotes.jobs.worker import Worker, retry_meeting
 from meetingnotes.llm.chat import ask_meeting
+from meetingnotes.llm.errors import (
+    LMStudioRequestFailed,
+    LMStudioTokenRejected,
+    LMStudioUnavailable,
+)
 from meetingnotes.llm.folder_filing import suggested_folder
 from meetingnotes.notes.notes import (
     paste_image,
@@ -49,6 +55,9 @@ class AppState:
     vector_store: Any = None
     text_embedder: Any = None
     ocr_engine: Any = None
+    # Where the LM Studio API token is kept (the Keychain in the app; a fake
+    # in tests). None: the token is held in memory only.
+    lm_token_store: Any = None
 
 
 class ImportRequest(BaseModel):
@@ -134,6 +143,10 @@ class AttendeesRequest(BaseModel):
     from_calendar: bool = True
 
 
+class TokenRequest(BaseModel):
+    token: str
+
+
 class ImageRequest(BaseModel):
     data_base64: str
     suffix: str = "png"
@@ -149,6 +162,21 @@ AUDIO_STAGES = ("transcribe", "diarise", "enrich")
 def create_app(state: AppState) -> FastAPI:
     app = FastAPI(title="MeetingNotes backend")
     conn, vault = state.conn, state.vault
+
+    @app.exception_handler(LMStudioUnavailable)
+    def lmstudio_unavailable(request: Request, exc: LMStudioUnavailable) -> JSONResponse:
+        # Chat needs LM Studio there and then: say plainly why it could not
+        # answer, instead of a bare server error.
+        if isinstance(exc, LMStudioTokenRejected):
+            detail = ("LM Studio refused the API token. Add or update the token in "
+                      "Settings, under LM Studio.")
+        else:
+            detail = "LM Studio is not reachable, or has no model loaded."
+        return JSONResponse(status_code=503, content={"detail": detail})
+
+    @app.exception_handler(LMStudioRequestFailed)
+    def lmstudio_request_failed(request: Request, exc: LMStudioRequestFailed) -> JSONResponse:
+        return JSONResponse(status_code=502, content={"detail": str(exc)})
 
     @app.get("/health")
     def health() -> dict:
@@ -413,6 +441,33 @@ def create_app(state: AppState) -> FastAPI:
         state.config.owner_name = name
         save_config(state.config, vault.config_path)
         return {"owner_name": name}
+
+    @app.get("/settings/lmstudio-token")
+    def get_lmstudio_token() -> dict:
+        """Whether a token is set. The token itself is never sent back."""
+        return {"stored": bool(state.lm_client.has_token)}
+
+    @app.put("/settings/lmstudio-token")
+    def set_lmstudio_token(request: TokenRequest) -> dict:
+        """The API token LM Studio asks for when it requires authentication.
+        Kept in the Keychain and used from the next request on, no restart."""
+        token = request.token.strip()
+        if not token:
+            raise HTTPException(status_code=422, detail="the token is empty")
+        if state.lm_token_store is not None:
+            try:
+                state.lm_token_store.write_token(token)
+            except RuntimeError as exc:
+                raise HTTPException(status_code=500, detail=str(exc)) from exc
+        state.lm_client.set_token(token)
+        return {"stored": True, "lmstudio": state.lm_client.status()}
+
+    @app.delete("/settings/lmstudio-token")
+    def delete_lmstudio_token() -> dict:
+        if state.lm_token_store is not None:
+            state.lm_token_store.delete_token()
+        state.lm_client.set_token(None)
+        return {"stored": False, "lmstudio": state.lm_client.status()}
 
     @app.get("/storage")
     def storage() -> dict:

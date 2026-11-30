@@ -60,7 +60,13 @@ final class CaptureController: ObservableObject {
     // stop timer can read it off the main thread without a lock. Used to tell
     // whether a call is still live past its scheduled end.
     nonisolated(unsafe) private var lastSystemActivitySeconds = Date().timeIntervalSinceReferenceDate
-    private static let activityThreshold: Float = 0.004
+    nonisolated private static let activityThreshold: Float = 0.004
+    // The same for the microphone, for the "has the meeting ended?" reminder.
+    // Its threshold is higher: a microphone always hears some room noise, and
+    // a 4096-frame buffer of fan hum or the odd key click stays below it,
+    // while speech in the room is well above it.
+    nonisolated(unsafe) private var lastMicrophoneActivitySeconds = Date().timeIntervalSinceReferenceDate
+    nonisolated private static let microphoneActivityThreshold: Float = 0.01
     private let accumulationQueue = DispatchQueue(label: "capture.accumulate")
     private let ioQueue = DispatchQueue(label: "capture.io")
 
@@ -100,6 +106,7 @@ final class CaptureController: ObservableObject {
         }
         let now = Date().timeIntervalSinceReferenceDate
         lastSystemActivitySeconds = now
+        lastMicrophoneActivitySeconds = now
         recordingStartedSeconds = now
         lastMicrophoneBufferSeconds = 0
         self.microphoneDeviceID = microphoneDeviceID
@@ -225,6 +232,9 @@ final class CaptureController: ObservableObject {
                     self.lastMicrophoneBufferSeconds = Date().timeIntervalSinceReferenceDate
                     let mono = Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
                     let level = LevelMeter.level(of: mono)
+                    if level > Self.microphoneActivityThreshold {
+                        self.lastMicrophoneActivitySeconds = Date().timeIntervalSinceReferenceDate
+                    }
                     let resampled = AudioMixer.resample(mono, from: buffer.format.sampleRate)
                     let hostSeconds = Self.hostSeconds(when)
                     self.accumulationQueue.async {
@@ -266,10 +276,11 @@ final class CaptureController: ObservableObject {
         HostClock.seconds(when.isHostTimeValid ? when.hostTime : mach_absolute_time())
     }
 
-    /// How long the system-audio (call) stream has been silent, for the auto-
-    /// stop timer to tell whether a call is still live past its scheduled end.
-    nonisolated func secondsSinceSystemActivity() -> TimeInterval {
-        Date().timeIntervalSinceReferenceDate - lastSystemActivitySeconds
+    /// How long the microphone and the call audio have both been silent: the
+    /// recording has heard nothing but quiet for this long.
+    nonisolated func secondsQuiet() -> TimeInterval {
+        let now = Date().timeIntervalSinceReferenceDate
+        return now - max(lastSystemActivitySeconds, lastMicrophoneActivitySeconds)
     }
 
     /// Switch the microphone mid-recording without stopping. System audio is

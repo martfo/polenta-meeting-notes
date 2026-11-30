@@ -183,6 +183,28 @@ final class BackendClient: BackendEnqueuing, @unchecked Sendable {
         let _: [String: AnyDecodable] = try await put("/settings/owner-name", body: ["name": name])
     }
 
+    /// Whether an LM Studio API token is set. The backend never sends the
+    /// token itself back.
+    func lmStudioTokenStored() async throws -> Bool {
+        struct Response: Codable { let stored: Bool }
+        let response: Response = try await get("/settings/lmstudio-token")
+        return response.stored
+    }
+
+    /// Stores the token in the Keychain (through the backend) and uses it at
+    /// once. Returns LM Studio's state with the new token.
+    func setLMStudioToken(_ token: String) async throws -> String {
+        struct Response: Codable { let stored: Bool; let lmstudio: String }
+        let response: Response = try await put("/settings/lmstudio-token", body: ["token": token])
+        return response.lmstudio
+    }
+
+    func removeLMStudioToken() async throws -> String {
+        struct Response: Codable { let stored: Bool; let lmstudio: String }
+        let response: Response = try await request("DELETE", "/settings/lmstudio-token", body: nil)
+        return response.lmstudio
+    }
+
     /// Returns the backend's summary decision: none, regenerating, or prompt
     /// (the summary is hand-edited, so ask before replacing it).
     @discardableResult

@@ -19,6 +19,9 @@ class Config(BaseModel):
     vault_path: str
     backend_port: int = 8765
     lmstudio_base_url: str = "http://127.0.0.1:1234/v1"
+    # The LM Studio model id for summaries and chat, for example
+    # "publisher/model-name". Empty: the first loaded chat model.
+    lmstudio_model: str = ""
     embedding_model: str = "bge-m3"
     language: str = "en"
     owner_name: str = "Me"

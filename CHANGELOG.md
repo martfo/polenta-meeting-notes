@@ -3,6 +3,41 @@
 Newest first. "Runtime" is the backend version the app sets up; a new runtime means the app shows
 the setup screen once after updating, and you click **Set up the backend** then **Continue**.
 
+## 2026-11-30: a reminder to stop a recording after the meeting ends
+
+If a recording hears only silence for 5 minutes, on both the microphone and the call audio,
+a pop-up asks whether the meeting has ended. It is the same pop-up as "Record this meeting?",
+in the top-right corner over any app. Click **Stop recording**, or click **Keep recording** to
+be asked again only after there is sound and then another 5 minutes of silence. If someone
+speaks while the pop-up shows, it goes away by itself.
+
+A calendar meeting past its scheduled end used to stop on its own after 5 minutes of silence
+on the call audio, with no question. Now the pop-up comes first, and the recording stops on
+its own only if the pop-up has no answer for 10 more minutes. It never stops on its own after
+**Keep recording**. Silence now means silence on the microphone too, so an in-person meeting
+that runs over is no longer cut off. Recordings still stop at the maximum length.
+
+Turn the reminder off in **Settings**, under **Meeting detection**. No setup screen after this
+update.
+
+## 2026-11-30: LM Studio with an API token, and with several models loaded (runtime 46)
+
+LM Studio can be set to require authentication (Developer, Server Settings, Require
+Authentication). Before this update the app could not reach it and reported it as "not
+reachable". Now you can paste LM Studio's API token in **Settings**, under **LM Studio**. The
+token is kept in the macOS Keychain, never in the vault, and goes with every request to LM
+Studio. If the token is missing or wrong, a banner says so, and summaries wait. When the token
+works, the waiting summaries are written with no further action. You can replace or remove the
+token in the same place.
+
+When LM Studio has more than one model loaded, it refuses a request that does not name a
+model, and summaries and chat failed with a general error. The app now names a loaded chat
+model in each request. To choose the model yourself, set `lmstudio_model` in the vault's
+`config.json`, for example `"publisher/model-name"`. If LM Studio refuses a request for any
+other reason, the chat now shows LM Studio's own reason.
+
+After updating, the setup screen appears once: click **Set up the backend**, then **Continue**.
+
 ## 2026-11-25: pasted images show at once
 
 A pasted image sometimes left an empty gap in the notes and appeared only after the next

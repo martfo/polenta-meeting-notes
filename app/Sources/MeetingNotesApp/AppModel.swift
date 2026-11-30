@@ -321,38 +321,72 @@ final class AppModel: ObservableObject {
         await refreshLibrary()
     }
 
-    // MARK: - Auto-stop
+    // MARK: - Auto-stop and the stop reminder
 
-    /// Auto-stop a forgotten or ended recording. A calendar meeting's scheduled
-    /// end is not a hard cutoff: past it the recording keeps going while the
-    /// call is still audible, and stops only once the call audio has been quiet
-    /// for a few minutes (the meeting really ended) or the maximum length is
-    /// reached. A timer re-checks every minute rather than sleeping to a fixed
-    /// deadline, so an overrunning meeting is recorded in full.
+    /// Watch a running recording for the end of the meeting. Once the
+    /// microphone and the call audio have both been quiet for five minutes,
+    /// a pop-up asks whether to stop (StopReminder); the recording stops only
+    /// on that click. A calendar meeting past its scheduled end still stops
+    /// on its own (AutoStop), but only after a longer quiet, so the pop-up
+    /// comes first, and never after the user chose "Keep recording". The
+    /// maximum length is a hard cap for every recording. A timer re-checks
+    /// often rather than sleeping to a fixed deadline, so an overrunning
+    /// meeting is recorded in full.
     private var autoStopTask: Task<Void, Never>?
-    /// How long the call must be silent, past the scheduled end, to be judged
-    /// over. Long enough to ride out a lull in conversation.
-    private static let quietThreshold: TimeInterval = 5 * 60
+    private var stopReminder = StopReminder()
+    /// How long the recording must be quiet, past a calendar meeting's end,
+    /// before it stops without an answer to the pop-up: the reminder's five
+    /// minutes plus ten more.
+    private static let quietThreshold: TimeInterval = StopReminder.remindAfter + 10 * 60
+    private static let watchInterval: Duration = .seconds(15)
 
     private func scheduleAutoStop(meetingEnd: Date?) {
         autoStopTask?.cancel()
+        stopReminder = StopReminder()
         let maxMinutes = UserDefaults.standard.object(forKey: "maxRecordingMinutes") as? Int ?? 180
         let maxStopAt = Date().addingTimeInterval(Double(maxMinutes) * 60)
         let windDownAt = meetingEnd ?? .distantFuture
         autoStopTask = Task { [weak self] in
             while true {
-                try? await Task.sleep(for: .seconds(60))
+                try? await Task.sleep(for: Self.watchInterval)
                 guard let self, !Task.isCancelled, self.capture.isCapturing else { return }
+                let quiet = self.capture.secondsQuiet()
+                self.updateStopReminder(quietSeconds: quiet)
                 let decision = AutoStop.decide(
                     now: Date(), windDownAt: windDownAt, maxStopAt: maxStopAt,
-                    secondsSinceSystemActivity: self.capture.secondsSinceSystemActivity(),
-                    quietThreshold: Self.quietThreshold)
+                    secondsQuiet: quiet, quietThreshold: Self.quietThreshold,
+                    userChoseToKeep: self.stopReminder.userChoseToKeep)
                 if case .stop(let reason) = decision {
+                    self.meetingPrompt.hideStopReminder()
                     self.lastRecordingMessage = "Recording stopped automatically because \(reason)."
                     self.stopRecording()
                     return
                 }
             }
+        }
+    }
+
+    private func updateStopReminder(quietSeconds: TimeInterval) {
+        guard StopReminderPreference.isEnabled() else {
+            meetingPrompt.hideStopReminder()
+            return
+        }
+        switch stopReminder.update(quietSeconds: quietSeconds) {
+        case .show:
+            meetingPrompt.showStopReminder(
+                title: pendingTitle ?? "Meeting",
+                onStop: { [weak self] in
+                    self?.meetingPrompt.hideStopReminder()
+                    self?.stopRecording()
+                },
+                onKeep: { [weak self] in
+                    self?.stopReminder.keep()
+                    self?.meetingPrompt.hideStopReminder()
+                })
+        case .hide:
+            meetingPrompt.hideStopReminder()
+        case .none:
+            break
         }
     }
 
@@ -371,6 +405,7 @@ final class AppModel: ObservableObject {
         guard let coordinator, capture.isCapturing, !isTransitioning else { return }
         isTransitioning = true
         autoStopTask?.cancel()
+        meetingPrompt.hideStopReminder()
         Task {
             defer { isTransitioning = false }
             let result = await capture.stop()

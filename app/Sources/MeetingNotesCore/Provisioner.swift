@@ -127,7 +127,13 @@ public enum RuntimeLocation {
 /// 44: saving notes whose only change is an image's display width (kept in
 ///     its alt text, Obsidian style: ![pasted image|320](assets/x.png)) leaves
 ///     the summary and search index alone.
-public let runtimeVersion = "44"
+/// 45: LM Studio set to require authentication: the backend sends its API
+///     token (kept in the Keychain, set in Settings) as a bearer token, and
+///     /health reports "token_rejected" when it is missing or wrong.
+/// 46: with two or more models loaded LM Studio refuses a chat that names
+///     none, so each chat names a loaded chat model (or lmstudio_model from
+///     config.json); any other refusal carries LM Studio's own reason.
+public let runtimeVersion = "46"
 
 public protocol RuntimeInstalling {
     /// Fetch the standalone CPython build for Apple Silicon.
