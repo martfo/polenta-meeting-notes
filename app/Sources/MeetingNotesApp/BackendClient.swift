@@ -205,6 +205,24 @@ final class BackendClient: BackendEnqueuing, @unchecked Sendable {
         return response.lmstudio
     }
 
+    struct LMStudioModel: Codable, Hashable { let id: String; let loaded: Bool }
+
+    /// The model summaries and chat use ("" means a loaded one), and the
+    /// chat models LM Studio offers (empty while it cannot be read).
+    func lmStudioModels() async throws -> (model: String, models: [LMStudioModel]) {
+        struct Response: Codable { let model: String; let models: [LMStudioModel] }
+        let response: Response = try await get("/settings/lmstudio-model")
+        return (response.model, response.models)
+    }
+
+    /// Names the model to use from the next request on; "" picks a loaded one.
+    /// Returns LM Studio's state.
+    func setLMStudioModel(_ model: String) async throws -> String {
+        struct Response: Codable { let model: String; let lmstudio: String }
+        let response: Response = try await put("/settings/lmstudio-model", body: ["model": model])
+        return response.lmstudio
+    }
+
     /// Returns the backend's summary decision: none, regenerating, or prompt
     /// (the summary is hand-edited, so ask before replacing it).
     @discardableResult

@@ -3,6 +3,15 @@
 Newest first. "Runtime" is the backend version the app sets up; a new runtime means the app shows
 the setup screen once after updating, and you click **Set up the backend** then **Continue**.
 
+## 2026-11-30: summaries no longer hang on a slow model; choose the model in Settings (runtime 47)
+
+A summary from a slow model on a long meeting could take more than 10 minutes. The app then
+stopped waiting, kept the summary as "pending", and tried again 10 minutes later, for ever.
+Now the reply from LM Studio comes in a stream, so a model that is still writing is never cut
+off. If a model sends nothing for 10 minutes, the summary fails with a reason, and you can
+click Retry. Settings has a new **Summary model** section: choose the LM Studio model for
+summaries and questions, or leave it on **Automatic** to use the first loaded model.
+
 ## 2026-11-30: a reminder to stop a recording after the meeting ends
 
 If a recording hears only silence for 5 minutes, on both the microphone and the call audio,

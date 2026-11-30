@@ -133,7 +133,10 @@ public enum RuntimeLocation {
 /// 46: with two or more models loaded LM Studio refuses a chat that names
 ///     none, so each chat names a loaded chat model (or lmstudio_model from
 ///     config.json); any other refusal carries LM Studio's own reason.
-public let runtimeVersion = "46"
+/// 47: chats are streamed, so a slow model's long summary is not cut off at
+///     the 10-minute timeout and re-queued for ever; a real stall fails the
+///     stage with a reason. The model is chosen in Settings.
+public let runtimeVersion = "47"
 
 public protocol RuntimeInstalling {
     /// Fetch the standalone CPython build for Apple Silicon.

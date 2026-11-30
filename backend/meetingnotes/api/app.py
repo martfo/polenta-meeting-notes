@@ -147,6 +147,10 @@ class TokenRequest(BaseModel):
     token: str
 
 
+class ModelRequest(BaseModel):
+    model: str = ""
+
+
 class ImageRequest(BaseModel):
     data_base64: str
     suffix: str = "png"
@@ -468,6 +472,29 @@ def create_app(state: AppState) -> FastAPI:
             state.lm_token_store.delete_token()
         state.lm_client.set_token(None)
         return {"stored": False, "lmstudio": state.lm_client.status()}
+
+    @app.get("/settings/lmstudio-model")
+    def get_lmstudio_model() -> dict:
+        """The model summaries and chat use ("" picks a loaded one), with the
+        models LM Studio offers. The list is empty when LM Studio cannot be
+        read, for example while it is down or refuses the token."""
+        try:
+            models = state.lm_client.chat_models()
+        except LMStudioUnavailable:
+            models = []
+        return {"model": state.lm_client.model or "", "models": models}
+
+    @app.put("/settings/lmstudio-model")
+    def set_lmstudio_model(request: ModelRequest) -> dict:
+        """Name the model to use, or "" to pick a loaded one. Kept in
+        config.json and used from the next request on, no restart."""
+        from meetingnotes.config import save_config
+
+        name = request.model.strip()
+        state.lm_client.model = name or None
+        state.config.lmstudio_model = name
+        save_config(state.config, vault.config_path)
+        return {"model": name, "lmstudio": state.lm_client.status()}
 
     @app.get("/storage")
     def storage() -> dict:

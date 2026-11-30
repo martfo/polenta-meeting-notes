@@ -351,6 +351,8 @@ struct SettingsSheet: View {
 
                 LMStudioTokenSection()
 
+                LMStudioModelSection()
+
                 StorageSection()
 
                 Section("Summaries") {
@@ -798,6 +800,80 @@ struct LMStudioTokenSection: View {
         case "token_rejected": return "LM Studio refused the token. Check it and try again."
         case "no_model_loaded": return "LM Studio accepts the token. Load a model to get summaries."
         default: return "LM Studio is not reachable at the moment. The token is saved."
+        }
+    }
+}
+
+struct LMStudioModelSection: View {
+    @EnvironmentObject var model: AppModel
+    @State private var chosen = ""
+    @State private var models: [BackendClient.LMStudioModel] = []
+    @State private var loaded = false
+    @State private var status: String?
+
+    var body: some View {
+        Section("Summary model") {
+            Text("The LM Studio model that writes summaries and answers questions. "
+                 + "A large dense model can be very slow on long meetings. "
+                 + "A model that is not loaded loads when it is first used.")
+                .font(.caption).foregroundStyle(.secondary)
+            Picker("Model", selection: $chosen) {
+                Text("Automatic (the first loaded model)").tag("")
+                ForEach(choices, id: \.self) { id in
+                    Text(label(id)).tag(id)
+                }
+            }
+            .disabled(!loaded)
+            .onChange(of: chosen) { _, newValue in
+                guard loaded else { return }
+                save(newValue)
+            }
+            HStack {
+                Button("Refresh list") { Task { await refresh() } }
+                if let status {
+                    Text(status).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .task { await refresh() }
+    }
+
+    /// The offered models, plus the chosen one if LM Studio no longer lists it,
+    /// so the picker never loses the current choice.
+    private var choices: [String] {
+        var ids = models.map(\.id)
+        if !chosen.isEmpty && !ids.contains(chosen) { ids.insert(chosen, at: 0) }
+        return ids
+    }
+
+    private func label(_ id: String) -> String {
+        guard let entry = models.first(where: { $0.id == id }) else { return "\(id) (not offered)" }
+        return entry.loaded ? "\(id) (loaded)" : id
+    }
+
+    private func refresh() async {
+        loaded = false
+        do {
+            let result = try await model.client.lmStudioModels()
+            models = result.models
+            chosen = result.model
+            status = models.isEmpty ? "LM Studio is not reachable, or it refused the token." : nil
+        } catch {
+            status = "The model list could not be read: \(error.localizedDescription)"
+        }
+        // Set after the values, so loading them does not count as a choice.
+        DispatchQueue.main.async { loaded = true }
+    }
+
+    private func save(_ id: String) {
+        Task {
+            do {
+                _ = try await model.client.setLMStudioModel(id)
+                status = id.isEmpty ? "Summaries use the first loaded model."
+                                    : "Summaries use \(id) from now on."
+            } catch {
+                status = "The model could not be saved: \(error.localizedDescription)"
+            }
         }
     }
 }
