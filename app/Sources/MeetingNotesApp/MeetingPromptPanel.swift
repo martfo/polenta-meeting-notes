@@ -64,18 +64,31 @@ final class MeetingPromptController {
 
     static let stopReminderKey = "stop-reminder"
 
-    /// Ask whether to stop a recording that has heard only silence.
-    func showStopReminder(title: String, onStop: @escaping () -> Void, onKeep: @escaping () -> Void) {
-        let minutes = Int(StopReminder.remindAfter / 60)
+    /// Ask whether to stop a recording whose meeting looks over.
+    func showStopReminder(
+        title: String, reason: StopReminder.Reason,
+        onStop: @escaping () -> Void, onKeep: @escaping () -> Void
+    ) {
         let content = MeetingPromptContent(
             heading: "Has the meeting ended?",
             title: title,
-            reason: "Still recording, but the recording has heard only silence for "
-                + "\(minutes) minutes.",
+            reason: Self.stopReminderText(reason),
             attendees: nil,
             acceptLabel: "Stop recording",
             dismissLabel: "Keep recording")
         present(content, key: Self.stopReminderKey, onAccept: onStop, onDismiss: onKeep)
+    }
+
+    static func stopReminderText(_ reason: StopReminder.Reason) -> String {
+        let minutes = Int(StopReminder.remindAfter / 60)
+        switch reason {
+        case .callEnded:
+            return "Still recording, but the call ended \(minutes) minutes ago."
+        case .meetingOver:
+            return "Still recording, but the meeting was due to end \(minutes) or more minutes ago."
+        case .silence:
+            return "Still recording, but the recording has heard only silence for \(minutes) minutes."
+        }
     }
 
     func hideStopReminder() {

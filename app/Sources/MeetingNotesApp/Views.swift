@@ -691,12 +691,13 @@ struct MeetingPromptSection: View {
                  + "by hand or with the shortcut.")
                 .font(.caption).foregroundStyle(.secondary)
             Button("Show a sample") { model.meetingPrompt.showSample() }
-            Toggle("Ask whether to stop when a recording goes quiet", isOn: $stopReminder)
-            Text("When the microphone and the call audio have both heard only silence "
-                 + "for 5 minutes, the same pop-up asks whether the meeting has ended. "
-                 + "Click Stop recording, or Keep recording to be asked again only after "
-                 + "the next long quiet. A calendar meeting past its end stops on its own "
-                 + "if the pop-up has no answer for 10 more minutes.")
+            Toggle("Ask whether to stop when the meeting looks over", isOn: $stopReminder)
+            Text("The same pop-up asks whether the meeting has ended, 5 minutes after "
+                 + "the call app releases the microphone, 5 minutes after a calendar "
+                 + "meeting's end, or after 5 minutes of silence. Click Stop recording, "
+                 + "or Keep recording to be asked again after 30 minutes. A calendar "
+                 + "meeting past its end stops on its own after 15 quiet minutes with "
+                 + "no answer.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

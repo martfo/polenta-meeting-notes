@@ -323,15 +323,15 @@ final class AppModel: ObservableObject {
 
     // MARK: - Auto-stop and the stop reminder
 
-    /// Watch a running recording for the end of the meeting. Once the
-    /// microphone and the call audio have both been quiet for five minutes,
-    /// a pop-up asks whether to stop (StopReminder); the recording stops only
-    /// on that click. A calendar meeting past its scheduled end still stops
-    /// on its own (AutoStop), but only after a longer quiet, so the pop-up
-    /// comes first, and never after the user chose "Keep recording". The
-    /// maximum length is a hard cap for every recording. A timer re-checks
-    /// often rather than sleeping to a fixed deadline, so an overrunning
-    /// meeting is recorded in full.
+    /// Watch a running recording for the end of the meeting. When the call
+    /// ended, the calendar meeting is over, or the recording has been silent,
+    /// each for five minutes, a pop-up asks whether to stop (StopReminder);
+    /// the recording stops only on that click. A calendar meeting past its
+    /// scheduled end still stops on its own (AutoStop), but only after a
+    /// longer quiet, so the pop-up comes first, and never after the user
+    /// chose "Keep recording". The maximum length is a hard cap for every
+    /// recording. A timer re-checks often rather than sleeping to a fixed
+    /// deadline, so an overrunning meeting is recorded in full.
     private var autoStopTask: Task<Void, Never>?
     private var stopReminder = StopReminder()
     /// How long the recording must be quiet, past a calendar meeting's end,
@@ -347,13 +347,26 @@ final class AppModel: ObservableObject {
         let maxStopAt = Date().addingTimeInterval(Double(maxMinutes) * 60)
         let windDownAt = meetingEnd ?? .distantFuture
         autoStopTask = Task { [weak self] in
+            // When a call app last held the microphone during this recording.
+            var callLastSeen: Date?
             while true {
                 try? await Task.sleep(for: Self.watchInterval)
                 guard let self, !Task.isCancelled, self.capture.isCapturing else { return }
+                let now = Date()
                 let quiet = self.capture.secondsQuiet()
-                self.updateStopReminder(quietSeconds: quiet)
+                let callActive = !MeetingDetection.callAppsCapturing(
+                    bundleIDs: MicrophoneActivity.processesCapturingInput()).isEmpty
+                if callActive { callLastSeen = now }
+                let signals = StopReminder.Signals(
+                    quietSeconds: quiet,
+                    callActive: callActive,
+                    secondsSinceCallEnded: callActive
+                        ? nil : callLastSeen.map { now.timeIntervalSince($0) },
+                    secondsPastScheduledEnd: now > windDownAt
+                        ? now.timeIntervalSince(windDownAt) : nil)
+                self.updateStopReminder(signals, now: now)
                 let decision = AutoStop.decide(
-                    now: Date(), windDownAt: windDownAt, maxStopAt: maxStopAt,
+                    now: now, windDownAt: windDownAt, maxStopAt: maxStopAt,
                     secondsQuiet: quiet, quietThreshold: Self.quietThreshold,
                     userChoseToKeep: self.stopReminder.userChoseToKeep)
                 if case .stop(let reason) = decision {
@@ -366,21 +379,22 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func updateStopReminder(quietSeconds: TimeInterval) {
+    private func updateStopReminder(_ signals: StopReminder.Signals, now: Date) {
         guard StopReminderPreference.isEnabled() else {
             meetingPrompt.hideStopReminder()
             return
         }
-        switch stopReminder.update(quietSeconds: quietSeconds) {
-        case .show:
+        switch stopReminder.update(signals, now: now) {
+        case .show(let reason):
             meetingPrompt.showStopReminder(
                 title: pendingTitle ?? "Meeting",
+                reason: reason,
                 onStop: { [weak self] in
                     self?.meetingPrompt.hideStopReminder()
                     self?.stopRecording()
                 },
                 onKeep: { [weak self] in
-                    self?.stopReminder.keep()
+                    self?.stopReminder.keep(now: Date())
                     self?.meetingPrompt.hideStopReminder()
                 })
         case .hide:

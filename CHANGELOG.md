@@ -3,6 +3,16 @@
 Newest first. "Runtime" is the backend version the app sets up; a new runtime means the app shows
 the setup screen once after updating, and you click **Set up the backend** then **Continue**.
 
+## 2026-12-02: the stop pop-up shows when the call ends, also with sound in the room
+
+The pop-up that asks whether to stop a recording showed only after 5 minutes of silence. After
+a call, people often talk, type or play music, so that silence never came and the recording ran
+on. Now the pop-up shows when one of these is true: a call app (Teams, Zoom, a browser and so
+on) stopped using the microphone 5 minutes ago; the calendar meeting ended 5 minutes ago and no
+call is active; or the recording heard 5 minutes of silence. The pop-up says which reason
+applies. After **Keep recording**, it asks again after 30 minutes if the meeting still looks
+over. No new runtime.
+
 ## 2026-11-30: summaries no longer hang on a slow model; choose the model in Settings (runtime 47)
 
 A summary from a slow model on a long meeting could take more than 10 minutes. The app then
