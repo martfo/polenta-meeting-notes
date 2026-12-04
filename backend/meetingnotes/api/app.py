@@ -243,6 +243,25 @@ def create_app(state: AppState) -> FastAPI:
         state.worker.notify()
         return {"meeting_id": meeting_id}
 
+    @app.post("/vault/rescan")
+    def rescan_vault() -> dict:
+        """Look for meetings the other Mac of a shared vault added, changed or
+        deleted. Search catches up in the background."""
+        import threading
+
+        from meetingnotes.storage.vault_sync import scan_vault, update_search_index
+
+        result = scan_vault(vault)
+        threading.Thread(
+            target=update_search_index, name="vault-scan-index", daemon=True,
+            args=(conn, vault, state.vector_store, state.text_embedder, result),
+        ).start()
+        return {**result.as_dict(), "mac_name": vault.mac_name or ""}
+
+    @app.get("/vault/mac-name")
+    def vault_mac_name() -> dict:
+        return {"mac_name": vault.mac_name or ""}
+
     @app.get("/meetings")
     def library() -> list:
         return m.library_listing(conn)
@@ -310,6 +329,10 @@ def create_app(state: AppState) -> FastAPI:
                     "This meeting's recording was removed under your audio retention "
                     f"setting{where}, so it cannot be processed again. Its transcript, "
                     "summary and notes are unaffected."))
+            if row["origin"] == "imported":
+                raise HTTPException(409, (
+                    "This meeting was recorded on your other Mac, and its recording "
+                    "stays there. Retry it on that Mac."))
             raise HTTPException(409, "This meeting has no recording to process again.")
         job_id = retry_meeting(conn, meeting_id)
         state.worker.notify()
@@ -356,6 +379,11 @@ def create_app(state: AppState) -> FastAPI:
                 logging.getLogger("meetingnotes").warning(
                     "updating the search index folder failed",
                     extra={"meeting_id": meeting_id})
+        # meeting.md carries the folder, so a vault shared with another Mac
+        # files the meeting there too.
+        from meetingnotes.storage.refresh import refresh_meeting_files
+
+        refresh_meeting_files(conn, vault, meeting_id)
         return {"folder_id": folder_id}
 
     @app.post("/meetings/{meeting_id}/suggest-folder")
@@ -583,6 +611,11 @@ def create_app(state: AppState) -> FastAPI:
             m.add_attendee(conn, meeting_id, attendee.name, attendee.email,
                            from_calendar=request.from_calendar)
             added += 1
+        if added:
+            # meeting.md lists the attendees, for a vault shared with another Mac.
+            from meetingnotes.storage.refresh import refresh_meeting_files
+
+            refresh_meeting_files(conn, vault, meeting_id)
         return {"added": added}
 
     @app.put("/meetings/{meeting_id}/title")

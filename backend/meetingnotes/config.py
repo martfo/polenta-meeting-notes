@@ -34,6 +34,9 @@ class Config(BaseModel):
     # towards them instead of guessing a common-word homophone.
     glossary: list[str] = []
     log_level: str = "info"
+    # This Mac's short name in new meeting folder names, for a vault shared by
+    # two Macs. Empty: made from the Mac's local host name.
+    mac_name: str = ""
 
 
 def default_config(vault_path: Path | str) -> Config:

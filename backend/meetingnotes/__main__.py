@@ -12,6 +12,10 @@ import sys
 import time
 from pathlib import Path
 
+# How often an idle backend looks for meetings from the other Mac of a shared
+# vault.
+VAULT_SCAN_INTERVAL_S = 120
+
 # Before torch is imported anywhere: let the Apple GPU (MPS) fall back to CPU
 # for any op it has not implemented, rather than crashing the pipeline. The
 # pipeline stages also set this, but doing it first thing guarantees it is in
@@ -66,11 +70,31 @@ def main(config_path: str) -> None:
     from meetingnotes.storage.keychain import lmstudio_token_store, read_hf_token
     from meetingnotes.storage.vault import Vault
 
+    # Bound here once: main() also imports logging in some branches, which
+    # makes the name local to main for every function nested in it.
+    import logging
+
     _exit_with_parent()
     config = load_config(Path(config_path))
-    vault = Vault(config.vault_path).ensure()
+    from meetingnotes.storage.machine import mac_name
+
+    vault = Vault(config.vault_path, mac_name=mac_name(config.mac_name)).ensure()
     configure_logging(vault.logs_dir, config.log_level)
     conn = open_db(vault.db_path)
+
+    # A vault shared with another Mac: add, update or remove the meetings the
+    # other Mac changed while this one was off. Before the purge, so the purge
+    # sees imported meetings for what they are.
+    from meetingnotes.storage.vault_sync import scan_vault, update_search_index
+
+    try:
+        startup_scan = scan_vault(vault)
+    except Exception:
+        startup_scan = None
+        import logging
+
+        logging.getLogger("meetingnotes").warning("vault scan at startup failed",
+                                                  exc_info=True)
 
     from meetingnotes.storage.cleanup import purge_empty_recordings
 
@@ -151,8 +175,24 @@ def main(config_path: str) -> None:
     from meetingnotes.storage.retention import apply_retention, get_policy
 
     retention_due = [0.0]
+    scan_due = [time.monotonic() + VAULT_SCAN_INTERVAL_S]
+
+    def scan_and_index() -> None:
+        try:
+            result = scan_vault(vault)
+        except Exception:
+            logging.getLogger("meetingnotes").warning("vault scan failed", exc_info=True)
+            return
+        if result.to_index or result.removed:
+            threading.Thread(
+                target=update_search_index, name="vault-scan-index", daemon=True,
+                args=(conn, vault, store, text_embedder, result)).start()
 
     def on_idle() -> int:
+        # Meetings from the other Mac of a shared vault, every few minutes.
+        if time.monotonic() >= scan_due[0]:
+            scan_due[0] = time.monotonic() + VAULT_SCAN_INTERVAL_S
+            scan_and_index()
         enqueued = enqueue_pending_summaries(conn, lm_client)
         # Old audio goes as meetings age past the chosen period, checked
         # hourly while the queue is idle; the default (forever) does nothing.
@@ -181,6 +221,11 @@ def main(config_path: str) -> None:
             logging.getLogger("meetingnotes").warning("capture sweep failed", exc_info=True)
 
     threading.Thread(target=sweep_old_captures, name="capture-sweep", daemon=True).start()
+
+    if startup_scan is not None and (startup_scan.to_index or startup_scan.removed):
+        threading.Thread(
+            target=update_search_index, name="vault-scan-index", daemon=True,
+            args=(conn, vault, store, text_embedder, startup_scan)).start()
 
     worker = Worker(conn, stages, on_idle=on_idle)
     worker.start()

@@ -17,8 +17,12 @@ def slugify(title: str) -> str:
 
 
 class Vault:
-    def __init__(self, root: Path | str):
+    def __init__(self, root: Path | str, mac_name: str | None = None):
         self.root = Path(root)
+        # A short name for this Mac, put in every new meeting folder name. The
+        # vault can be synced between two Macs, and each Mac only knows its
+        # own folders, so without it both could pick the same name.
+        self.mac_name = mac_name
 
     @property
     def db_path(self) -> Path:
@@ -89,7 +93,8 @@ class Vault:
         return self.meeting_dir(meeting_id) / "assets"
 
     def new_meeting_id(self, started_at: datetime, title: str) -> str:
-        base = f"{started_at:%Y-%m-%d_%H%M}_{slugify(title)}"
+        mac = f"{self.mac_name}_" if self.mac_name else ""
+        base = f"{started_at:%Y-%m-%d_%H%M}_{mac}{slugify(title)}"
         candidate, n = base, 2
         while self.meeting_dir(candidate).exists():
             candidate = f"{base}-{n}"

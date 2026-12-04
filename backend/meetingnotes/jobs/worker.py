@@ -166,9 +166,11 @@ def enqueue_pending_summaries(conn: sqlite3.Connection, lm_client: Any) -> int:
             return 0
     except Exception:
         return 0
+    # A meeting imported from the other Mac of a shared vault is summarised
+    # there; a second summary here would only make a sync conflict.
     rows = conn.execute(
         "SELECT id FROM meetings WHERE summary_status = 'pending' "
-        "AND processing_status = 'ready'"
+        "AND processing_status = 'ready' AND origin = 'local'"
     ).fetchall()
     count = 0
     for row in rows:

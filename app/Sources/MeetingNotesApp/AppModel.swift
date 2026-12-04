@@ -64,8 +64,8 @@ final class AppModel: ObservableObject {
     }
 
     func openVault(at url: URL) {
-        let defaultPrompt = Bundle.module.url(forResource: "Resources/summary_prompt", withExtension: "md")
-            .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        // Never Bundle.module: it crashes on a Mac without the build folder.
+        let defaultPrompt = AppResources.text("Resources/summary_prompt.md")
         do {
             try VaultCreator.createOrOpen(at: url, defaultSummaryPrompt: defaultPrompt)
         } catch {

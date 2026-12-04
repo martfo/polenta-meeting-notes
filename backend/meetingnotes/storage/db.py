@@ -101,6 +101,14 @@ MIGRATIONS: list[str] = [
     ALTER TABLE meetings ADD COLUMN audio_removed_at TEXT;
     ALTER TABLE meetings ADD COLUMN audio_archive_path TEXT;
     """,
+    # 5: a vault shared by two Macs. origin is 'local' for a meeting made on
+    # this Mac and 'imported' for one found in the vault that the other Mac
+    # made. synced_files records the text files as last seen by the vault
+    # scan, so a change or a delete from the other Mac can be told apart.
+    """
+    ALTER TABLE meetings ADD COLUMN origin TEXT NOT NULL DEFAULT 'local';
+    ALTER TABLE meetings ADD COLUMN synced_files TEXT;
+    """,
 ]
 
 PROCESSING_STATUSES = {

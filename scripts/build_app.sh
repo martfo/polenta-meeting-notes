@@ -28,9 +28,14 @@ echo "==> assembling ${APP_DIR}"
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN/MeetingNotesApp" "$APP_DIR/Contents/MacOS/MeetingNotesApp"
-if [ -d "$BIN/MeetingNotes_MeetingNotesApp.bundle" ]; then
-  cp -R "$BIN/MeetingNotes_MeetingNotesApp.bundle" "$APP_DIR/Contents/Resources/"
+# The app's resource bundle goes in Contents/Resources, where AppResources
+# looks first. A missing bundle would leave the app with no default summary
+# prompt, so the build stops instead.
+if [ ! -f "$BIN/MeetingNotes_MeetingNotesApp.bundle/Resources/summary_prompt.md" ]; then
+  echo "error: the app's resource bundle is missing from $BIN" >&2
+  exit 1
 fi
+cp -R "$BIN/MeetingNotes_MeetingNotesApp.bundle" "$APP_DIR/Contents/Resources/"
 cp "$ROOT/app/Support/Info.plist" "$APP_DIR/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$APP_DIR/Contents/Info.plist"
 echo "    bundle id: $BUNDLE_ID"

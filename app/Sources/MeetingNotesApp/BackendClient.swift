@@ -223,6 +223,28 @@ final class BackendClient: BackendEnqueuing, @unchecked Sendable {
         return response.lmstudio
     }
 
+    /// What a vault scan found: meetings the other Mac of a shared vault
+    /// added, changed or deleted. held: deletes not done, because more than
+    /// half the vault looked deleted at once.
+    struct VaultScan: Codable, Equatable {
+        let imported: Int
+        let updated: Int
+        let removed: Int
+        let held: Int
+        let mac_name: String
+    }
+
+    func rescanVault() async throws -> VaultScan {
+        try await post("/vault/rescan", body: nil)
+    }
+
+    /// This Mac's short name, put in new meeting folder names.
+    func macName() async throws -> String {
+        struct Response: Codable { let mac_name: String }
+        let response: Response = try await get("/vault/mac-name")
+        return response.mac_name
+    }
+
     /// Returns the backend's summary decision: none, regenerating, or prompt
     /// (the summary is hand-edited, so ask before replacing it).
     @discardableResult

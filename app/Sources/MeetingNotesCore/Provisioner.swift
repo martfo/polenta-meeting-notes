@@ -136,7 +136,11 @@ public enum RuntimeLocation {
 /// 47: chats are streamed, so a slow model's long summary is not cut off at
 ///     the 10-minute timeout and re-queued for ever; a real stall fails the
 ///     stage with a reason. The model is chosen in Settings.
-public let runtimeVersion = "47"
+/// 48: a vault shared by two Macs. The backend scans the vault for meetings
+///     the other Mac added, changed or deleted (at start, every 2 minutes
+///     while idle, and on request), new folder names carry a short Mac name,
+///     and the start-up purge never removes an imported meeting.
+public let runtimeVersion = "48"
 
 public protocol RuntimeInstalling {
     /// Fetch the standalone CPython build for Apple Silicon.

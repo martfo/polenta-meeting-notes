@@ -355,6 +355,8 @@ struct SettingsSheet: View {
 
                 StorageSection()
 
+                SharedVaultSection()
+
                 Section("Summaries") {
                     LabeledContent {
                         Button("Open") { model.editSummaryPrompt() }
@@ -876,6 +878,63 @@ struct LMStudioModelSection: View {
                 status = "The model could not be saved: \(error.localizedDescription)"
             }
         }
+    }
+}
+
+/// A vault shared with another Mac through a sync tool (Syncthing). Each Mac
+/// keeps its own library index, so each looks for the other Mac's meetings:
+/// at start, every 2 minutes while idle, and on this button.
+struct SharedVaultSection: View {
+    @EnvironmentObject var model: AppModel
+    @State private var macName = ""
+    @State private var status: String?
+    @State private var scanning = false
+
+    var body: some View {
+        Section("Vault shared with another Mac") {
+            Text("If a sync tool shares this vault with another Mac, meetings from that "
+                 + "Mac show here automatically, within about 2 minutes. Their audio "
+                 + "stays on the Mac that recorded them. A meeting you delete here is "
+                 + "deleted on both Macs.")
+                .font(.caption).foregroundStyle(.secondary)
+            if !macName.isEmpty {
+                LabeledContent("This Mac's name in new meeting folders", value: macName)
+            }
+            HStack {
+                Button(scanning ? "Rescanning…" : "Rescan the vault") { rescan() }
+                    .disabled(scanning)
+                if let status {
+                    Text(status).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .task { macName = (try? await model.client.macName()) ?? "" }
+    }
+
+    private func rescan() {
+        scanning = true
+        Task {
+            defer { scanning = false }
+            do {
+                let scan = try await model.client.rescanVault()
+                status = Self.summary(scan)
+                await model.refreshLibrary()
+            } catch {
+                status = "The vault could not be scanned: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    static func summary(_ scan: BackendClient.VaultScan) -> String {
+        if scan.imported + scan.updated + scan.removed + scan.held == 0 {
+            return "No changes from the other Mac."
+        }
+        var parts = ["\(scan.imported) added", "\(scan.updated) updated",
+                     "\(scan.removed) removed"]
+        if scan.held > 0 {
+            parts.append("\(scan.held) not removed, because too many looked deleted at once")
+        }
+        return parts.joined(separator: ", ") + "."
     }
 }
 

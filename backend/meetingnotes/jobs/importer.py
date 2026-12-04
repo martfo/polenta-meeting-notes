@@ -197,7 +197,8 @@ def settle_stale_recordings(
     still waiting to be handed over). Called by the app when it is not
     recording, so a placeholder left by a crash does not stay "recording"."""
     rows = conn.execute(
-        "SELECT id FROM meetings WHERE processing_status = 'recording'").fetchall()
+        "SELECT id FROM meetings WHERE processing_status = 'recording' "
+        "AND origin = 'local'").fetchall()
     settled = []
     for row in rows:
         if row["id"] not in keep:

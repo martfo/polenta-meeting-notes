@@ -3,6 +3,19 @@
 Newest first. "Runtime" is the backend version the app sets up; a new runtime means the app shows
 the setup screen once after updating, and you click **Set up the backend** then **Continue**.
 
+## 2026-12-03: one vault on two Macs (runtime 48)
+
+You can now run the app on two Macs that share one vault through a sync tool such as Syncthing.
+Each Mac keeps its own library index, its own search index and its own audio. Each Mac looks for
+the meetings that the other Mac added, changed or deleted: when it starts, every 2 minutes while
+it is idle, and when you click **Rescan the vault** in Settings. A meeting from the other Mac has
+no audio on this Mac, which is normal. Its summary is written on the Mac that recorded it. You
+can edit a meeting on either Mac. A meeting you delete on one Mac is deleted on both. New meeting
+folder names carry a short name for the Mac, so the two Macs never pick the same name. The
+start-up clean-up never removes a meeting from the other Mac or a folder with text in it. The sync
+tool's own files (conflict copies, temporary files) are ignored. The update shows the setup
+screen once.
+
 ## 2026-12-02: the stop pop-up shows when the call ends, also with sound in the room
 
 The pop-up that asks whether to stop a recording showed only after 5 minutes of silence. After
