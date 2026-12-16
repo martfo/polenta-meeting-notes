@@ -50,10 +50,10 @@ final class SystemAudioTap {
         var tap = AudioObjectID(kAudioObjectUnknown)
         try check(AudioHardwareCreateProcessTap(description, &tap), "creating the system audio tap")
         tapID = tap
-        tapLog.info("process tap created, id \(tap)")
+        tapLog.notice("process tap created, id \(tap)")
 
         sampleRate = (try? tapFormat().mSampleRate) ?? 48_000
-        tapLog.info("tap format sample rate \(self.sampleRate)")
+        tapLog.notice("tap format sample rate \(self.sampleRate)")
         buffersReceived = 0
 
         let outputUID = try defaultOutputDeviceUID()
@@ -87,7 +87,7 @@ final class SystemAudioTap {
         let nominal = nominalSampleRate(of: aggregateID) ?? sampleRate
         rateEstimator = SampleRateEstimator(initialRate: nominal)
         lastLoggedRate = nominal
-        tapLog.info("aggregate nominal sample rate \(nominal)")
+        tapLog.notice("aggregate on output \(outputUID, privacy: .public), nominal sample rate \(nominal)")
 
         var procID: AudioDeviceIOProcID?
         try check(
@@ -97,14 +97,14 @@ final class SystemAudioTap {
             "attaching to the capture device")
         ioProcID = procID
         try check(AudioDeviceStart(aggregateID, ioProcID), "starting the capture device")
-        tapLog.info("capture device started, aggregate \(aggregate)")
+        tapLog.notice("capture device started, aggregate \(aggregate)")
     }
 
     func stop() {
         if buffersReceived == 0 {
             tapLog.warning("the system audio tap delivered no buffers for this recording; check Privacy and Security, Screen and System Audio Recording")
         } else {
-            tapLog.info("tap delivered \(self.buffersReceived) buffers")
+            tapLog.notice("tap delivered \(self.buffersReceived) buffers")
         }
         if aggregateID != AudioObjectID(kAudioObjectUnknown) {
             if let ioProcID {

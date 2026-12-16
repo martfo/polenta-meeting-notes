@@ -3,6 +3,16 @@
 Newest first. "Runtime" is the backend version the app sets up; a new runtime means the app shows
 the setup screen once after updating, and you click **Set up the backend** then **Continue**.
 
+## 2026-12-16: the call side is kept when the system audio capture goes silent
+
+The capture of the call audio could go silent for a whole meeting: it heard other sounds on the
+Mac, but not the call app, so only your own voice was recorded. Now the app checks this once a
+second while it records. If the call audio has been exact silence for 30 seconds while another
+app plays sound, the app restarts the call audio capture. It tries again after 1, 2 and then
+every 4 minutes until the call audio comes back. After one minute of silence, the recording bar
+shows "The call audio isn't being recorded. Reconnecting…". The capture now keeps its start-up
+details in the Mac's log, to help find the cause if it happens again. No new runtime.
+
 ## 2026-12-03: one vault on two Macs (runtime 48)
 
 You can now run the app on two Macs that share one vault through a sync tool such as Syncthing.

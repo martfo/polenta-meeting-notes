@@ -22,6 +22,18 @@ import MeetingNotesCore
 /// sees the call itself.
 enum MicrophoneActivity {
     static func processesCapturingInput() -> [String] {
+        processes(running: kAudioProcessPropertyIsRunningInput)
+    }
+
+    /// Which other apps are playing audio right now, by bundle identifier
+    /// (this app's own capture device excluded). Used to tell a deaf system
+    /// audio tap from a call that is simply quiet.
+    static func otherProcessesPlayingOutput() -> [String] {
+        let own = Bundle.main.bundleIdentifier
+        return processes(running: kAudioProcessPropertyIsRunningOutput).filter { $0 != own }
+    }
+
+    private static func processes(running selector: AudioObjectPropertySelector) -> [String] {
         let system = AudioObjectID(kAudioObjectSystemObject)
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyProcessObjectList,
@@ -35,13 +47,13 @@ enum MicrophoneActivity {
         guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &processes) == noErr
         else { return [] }
         return processes.compactMap { process in
-            isCapturingInput(process) ? bundleID(of: process) : nil
+            isRunning(process, selector) ? bundleID(of: process) : nil
         }
     }
 
-    private static func isCapturingInput(_ process: AudioObjectID) -> Bool {
+    private static func isRunning(_ process: AudioObjectID, _ selector: AudioObjectPropertySelector) -> Bool {
         var address = AudioObjectPropertyAddress(
-            mSelector: kAudioProcessPropertyIsRunningInput,
+            mSelector: selector,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain)
         var running: UInt32 = 0

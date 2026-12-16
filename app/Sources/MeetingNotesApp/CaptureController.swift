@@ -3,7 +3,9 @@
 // 16 kHz mono WAV on stop. In-person meetings are the same path with system
 // audio silent; the classifier notices and labels the meeting. The
 // microphone is restarted whenever macOS stops it (see MicrophoneWatchdog), so
-// the owner's side is kept for the whole meeting.
+// the owner's side is kept for the whole meeting; the system audio tap is
+// rebuilt whenever it goes deaf to a playing call (see SystemAudioWatchdog), so
+// the other side is kept too.
 
 import AVFoundation
 import CoreAudio
@@ -23,6 +25,9 @@ final class CaptureController: ObservableObject {
     /// The microphone has delivered nothing for a while and is being
     /// restarted; shown beside the level meters.
     @Published private(set) var microphoneWarning = false
+    /// The call audio has been exact silence for a while although another app
+    /// is playing sound, and the tap is being rebuilt; shown beside the meters.
+    @Published private(set) var systemAudioWarning = false
 
     // The audio machinery is driven off the main thread (see start/stop), so
     // that Core Audio setup, which can block while the tap and aggregate
@@ -45,6 +50,14 @@ final class CaptureController: ObservableObject {
     // When microphone audio last arrived (0 for none yet), written on the
     // audio thread and read by the watchdog; a plain Double is atomic on 64-bit.
     nonisolated(unsafe) private var lastMicrophoneBufferSeconds: Double = 0
+    // The system audio tap's health, for its watchdog. When the tap last
+    // delivered a non-zero sample (0 for none yet), written on the audio
+    // thread; the rest is touched only on ioQueue.
+    nonisolated(unsafe) private var lastSystemSoundSeconds: Double = 0
+    nonisolated(unsafe) private var otherAppPlayingSince: Double?
+    nonisolated(unsafe) private var lastTapRebuildSeconds: Double?
+    nonisolated(unsafe) private var tapRebuildsSinceSound = 0
+    nonisolated(unsafe) private var systemWarningShown = false
     nonisolated(unsafe) private let classifier = SourceClassifier()
 
     // Streams are resampled to 16 kHz as they arrive and accumulated as
@@ -109,6 +122,10 @@ final class CaptureController: ObservableObject {
         lastMicrophoneActivitySeconds = now
         recordingStartedSeconds = now
         lastMicrophoneBufferSeconds = 0
+        lastSystemSoundSeconds = 0
+        otherAppPlayingSince = nil
+        lastTapRebuildSeconds = nil
+        tapRebuildsSinceSound = 0
         self.microphoneDeviceID = microphoneDeviceID
         recording = true
 
@@ -122,6 +139,9 @@ final class CaptureController: ObservableObject {
             let level = LevelMeter.level(of: mono)
             if level > Self.activityThreshold {
                 self.lastSystemActivitySeconds = Date().timeIntervalSinceReferenceDate
+            }
+            if SystemAudioWatchdog.hasSound(mono) {
+                self.lastSystemSoundSeconds = Date().timeIntervalSinceReferenceDate
             }
             let resampled = AudioMixer.resample(mono, from: rate)
             self.accumulationQueue.async {
@@ -180,12 +200,16 @@ final class CaptureController: ObservableObject {
         }
     }
 
-    /// Once a second, restart a microphone that has stopped delivering and
-    /// tell the person while it is not being recorded.
+    /// Once a second, restart a microphone that has stopped delivering or a
+    /// system audio tap that has gone deaf, and tell the person while either
+    /// side is not being recorded.
     nonisolated private func startWatchdog() {
         let timer = DispatchSource.makeTimerSource(queue: ioQueue)
         timer.schedule(deadline: .now() + 1, repeating: 1)
-        timer.setEventHandler { [weak self] in self?.checkMicrophone() }
+        timer.setEventHandler { [weak self] in
+            self?.checkMicrophone()
+            self?.checkSystemAudio()
+        }
         timer.resume()
         watchdog = timer
     }
@@ -206,6 +230,55 @@ final class CaptureController: ObservableObject {
             warningShown = verdict.warn
             let warn = verdict.warn
             Task { @MainActor in self.microphoneWarning = warn }
+        }
+    }
+
+    nonisolated private func checkSystemAudio() {
+        guard recording else { return }
+        let now = Date().timeIntervalSinceReferenceDate
+        let playing = MicrophoneActivity.otherProcessesPlayingOutput()
+        if playing.isEmpty {
+            otherAppPlayingSince = nil
+        } else if otherAppPlayingSince == nil {
+            otherAppPlayingSince = now
+        }
+        let lastSound = lastSystemSoundSeconds
+        if lastSound > 0, let lastRebuild = lastTapRebuildSeconds, lastSound > lastRebuild,
+           tapRebuildsSinceSound > 0 {
+            captureLog.notice("system audio is arriving again after \(self.tapRebuildsSinceSound) tap rebuild(s)")
+            tapRebuildsSinceSound = 0
+        }
+        let verdict = SystemAudioWatchdog.check(
+            now: now,
+            lastSoundAt: lastSound > 0 ? lastSound : nil,
+            playingSince: otherAppPlayingSince,
+            startedAt: recordingStartedSeconds,
+            lastRebuildAt: lastTapRebuildSeconds,
+            rebuildsSinceSound: tapRebuildsSinceSound)
+        if verdict.rebuild {
+            let apps = playing.joined(separator: ", ")
+            captureLog.warning("system audio is exact silence while other apps play (\(apps, privacy: .public)); rebuilding the tap")
+            rebuildTap()
+            lastTapRebuildSeconds = now
+            tapRebuildsSinceSound += 1
+        }
+        if verdict.warn != systemWarningShown {
+            systemWarningShown = verdict.warn
+            let warn = verdict.warn
+            Task { @MainActor in self.systemAudioWarning = warn }
+        }
+    }
+
+    /// Destroys the process tap and its capture device and creates them again
+    /// on the current output. The buffer handler stays; new buffers land at
+    /// their true time on the shared clock, so the short gap is padded with
+    /// silence and the channels stay aligned. A failure is retried later.
+    nonisolated private func rebuildTap() {
+        tap.stop()
+        do {
+            try tap.start()
+        } catch {
+            captureLog.error("could not rebuild the system audio tap: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -313,6 +386,7 @@ final class CaptureController: ObservableObject {
         }
         isCapturing = false
         microphoneWarning = false
+        systemAudioWarning = false
         microphoneLevel = 0
         systemLevel = 0
         return result
@@ -323,6 +397,7 @@ final class CaptureController: ObservableObject {
         watchdog?.cancel()
         watchdog = nil
         warningShown = false
+        systemWarningShown = false
         stopMicrophone()
         tap.onBuffer = nil
         tap.stop()

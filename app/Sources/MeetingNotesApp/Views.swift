@@ -1306,6 +1306,12 @@ struct RecordingBar: View {
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
+                if capture.systemAudioWarning {
+                    Label("The call audio isn't being recorded. Reconnecting…",
+                          systemImage: "speaker.slash")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
             }
             // The microphone can be changed at any time, including mid-recording.
             Picker("Microphone", selection: $microphones.selection) {
